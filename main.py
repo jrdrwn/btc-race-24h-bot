@@ -58,11 +58,20 @@ class BurstRider:
         self.peak = None        # highest close seen since the current entry
         self.cool = 0           # bars left of the post-exit cooldown
 
-    def ret_bps(self, n):
-        """Return over the last n bars in basis points (integer, exact)."""
+    def ret_at_least(self, n, bps):
+        """True when the return over the last n bars is at least bps basis
+        points. Exact integer comparison: (c - old) * 10000 >= bps * old,
+        so no truncation ever fires a threshold a hair early."""
         closes = self.closes
         old = closes[-1 - n]
-        return closes[-1] * 10000 // old - 10000
+        return (closes[-1] - old) * 10000 >= bps * old
+
+    def ret_at_most(self, n, bps):
+        """True when the return over the last n bars is at most bps basis
+        points (exact integer comparison, as above)."""
+        closes = self.closes
+        old = closes[-1 - n]
+        return (closes[-1] - old) * 10000 <= bps * old
 
     def on_batch(self, state, batch):
         if state.warming_up:
@@ -84,7 +93,7 @@ class BurstRider:
             if self.cool > 0:
                 return []
             # Burst: 10-minute return at least +30 bps ...
-            if self.ret_bps(ENTRY_WINDOW) < ENTRY_MIN_BPS:
+            if not self.ret_at_least(ENTRY_WINDOW, ENTRY_MIN_BPS):
                 return []
             # ... and the close above its 120-bar moving average
             # (the average of the 120 closes before this one).
@@ -105,7 +114,7 @@ class BurstRider:
             self.cool = COOLDOWN_BARS
             return self._sell_all(state, qty)
         # Reversal: the 10-minute return has turned to -50 bps or worse.
-        if self.ret_bps(ENTRY_WINDOW) <= REVERSAL_BPS:
+        if self.ret_at_most(ENTRY_WINDOW, REVERSAL_BPS):
             self.cool = COOLDOWN_BARS
             return self._sell_all(state, qty)
         return []
